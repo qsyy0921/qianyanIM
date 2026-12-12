@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  - job_name: qianyanim-001-monitor
+    static_configs:
+      - targets: ['127.0.0.1:19090']
+  - job_name: qianyanim-001-app
+    scheme: https
+    metrics_path: /actuator/prometheus
+    tls_config:
+      ca_file: app.crt
+    authorization:
+      credentials_file: token
+    static_configs:
+      - targets: ['APP_ENDPOINT']

@@ -1,0 +1,30 @@
+{
+  "name": "qianyan-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test:send": "vitest run src/chat",
+    "test:session": "vitest run src/session",
+    "test:contacts": "vitest run src/contacts",
+    "test:sync": "vitest run src/sync",
+    "test:e2e": "node ../tests/e2e/run.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "0.577.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2",
+    "fake-indexeddb": "6.2.9",
+    "playwright": "1.66.0"
+  }
+}

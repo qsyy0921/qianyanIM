@@ -1,0 +1,7 @@
+# The controller builds the same root filesystem on Windows for a standalone OCI bundle.
+FROM scratch
+ADD ubuntu-base-26.04-base-amd64.tar.gz /
+COPY jre/ /opt/java/
+COPY qianyan-0.1.0.jar /opt/app.jar
+USER 1000:1000
+ENTRYPOINT ["/opt/java/bin/java", "-jar", "/opt/app.jar"]

@@ -1,0 +1,5 @@
+{
+  "valid": ["0", "9007199254740993", "9223372036854775807"],
+  "invalid": ["", "-1", "01", "1.0", "1e3", "9223372036854775808", " 1", "1\n"],
+  "empty": {"unread":"0","firstUnreadSeq":null,"readThrough":"0","latest":null,"myReceipt":{"enabled":false,"version":"0"},"acknowledged":null}
+}

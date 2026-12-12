@@ -1,0 +1,16 @@
+**/target/
+**/node_modules/
+**/dist/
+**/.vite/
+**/__pycache__/
+*.pyc
+.env*
+*.key
+*.p12
+*.pem
+*.log
+.idea/
+.vscode/
+test-results/
+playwright-report/
+*.tsbuildinfo
