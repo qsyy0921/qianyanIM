@@ -9,13 +9,14 @@ import assert from 'node:assert/strict'
 import { social } from './social.mjs'
 import { duplicateLast, holdHistory, intercept } from './faults/network.mjs'
 
+process.env.QY_SIX = '1' // Keep the controller on the same isolated release as this runner.
 const { chromium } = createRequire(new URL('../../web/package.json',import.meta.url))('playwright')
 const root = fileURLToPath(new URL('../../',import.meta.url))
 const external = join(root,'../qianyanIM-runtime/evidence')
 const tag = randomUUID().slice(0,8)
-const folder = join(external,'005',tag)
+const folder = join(external,'006',tag)
 mkdirSync(folder,{recursive:true})
-const base = 'http://localhost:5173'
+const base = 'http://localhost:5174'
 const path = '/api/v2/conversations/50000000-0000-4000-8000-000000000001/messages'
 const start = performance.now()
 const now = () => Math.round(performance.now()-start)
@@ -29,7 +30,7 @@ function record(id,data) {
 function control(mode,ids=[],input=[]) {
   try {
     return JSON.parse(execFileSync('python',['-X','utf8','tests/e2e/control.py',mode,...ids],
-      {cwd:root,input:JSON.stringify(input),encoding:'utf8',timeout:125000,stdio:['pipe','pipe','pipe']}))
+      {cwd:root,input:JSON.stringify(input),encoding:'utf8',timeout:210000,stdio:['pipe','pipe','pipe']}))
   } catch (e) {
     throw new Error('Controller '+mode+' failed: '+e.status+' '+e.stderr?.trim().split('\n').at(-1)?.slice(0,80))
   }
@@ -316,11 +317,12 @@ async function metrics() {
   let result
   for (let i=0;i<10;i++) {
     result=observation()
-    if (result.metrics.im_stored_messages===result.stored && result.metrics.im_browser_recovery_seconds_count) break
+    if (result.metrics.ready_services===6 && result.metrics.im_stored_messages===result.stored && result.metrics.im_connections===2 && result.metrics.im_browser_recovery_seconds_count) break
     await sleep(900)
   }
   const {metrics:m,stored,leaks,traces}=result
   assert.equal(leaks,0)
+  assert.equal(m.ready_services,6)
   assert.equal(m.im_connections,2)
   assert.equal(m.im_stored_messages,stored)
   for (const k of ['im_attempts_totalstored','im_attempts_totalreplayed','im_attempts_totalNOT_SAVED',
@@ -336,6 +338,12 @@ async function metrics() {
 try {
   record('baseline',control('baseline'))
   record('prepare',control('prepare'))
+  if (process.env.QY_ONLY==='services') {
+    step='services'
+    record('fault',control('fault'))
+    const {services}=await import('./services.mjs')
+    await services({browser,base,tag,record,control,now,passwords})
+  } else {
   if (!['social','boundary','reading','groups','personal'].includes(process.env.QY_ONLY)) {
   record('fault',control('fault'))
   alice=await page(a,'alice')
@@ -385,8 +393,9 @@ try {
     const {personal}=await import('./personal.mjs')
     await personal({browser,base,tag,record,control,now})
   }
+  }
 } catch (err) {
-  const where=err.stack?.split('\n').filter(l=>l.includes('run.mjs')||l.includes('social.mjs')||l.includes('boundaries.mjs')||l.includes('reading.mjs')||l.includes('groups.mjs')||l.includes('personal.mjs')).slice(0,3)
+  const where=err.stack?.split('\n').filter(l=>l.includes('run.mjs')||l.includes('services.mjs')||l.includes('social.mjs')||l.includes('boundaries.mjs')||l.includes('reading.mjs')||l.includes('groups.mjs')||l.includes('personal.mjs')).slice(0,3)
   record('failure',{step,where,reason:err.name,detail:err.name==='AssertionError' ? err.message.slice(0,120) : err.message.split('\n')[0].slice(0,100)})
   console.error(step,err.name,where)
   process.exitCode=1

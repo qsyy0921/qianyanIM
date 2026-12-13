@@ -1,7 +1,6 @@
 package im.qianyan.personal;
 
 import im.qianyan.identity.Access;
-import im.qianyan.messaging.Recall;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
@@ -12,12 +11,10 @@ import static im.qianyan.identity.RequestBoundary.sequence;
 public class PersonalApi {
     private final Access access;
     private final PersonalService preferences;
-    private final Recall recall;
 
-    public PersonalApi(Access access,PersonalService preferences,Recall recall) {
+    public PersonalApi(Access access,PersonalService preferences) {
         this.access=access;
         this.preferences=preferences;
-        this.recall=recall;
     }
 
     public record Update(String action,Boolean enabled,String version,UUID messageId,String through,String generation) {}
@@ -32,9 +29,4 @@ public class PersonalApi {
             sequence(body.through()),sequence(body.generation()));
     }
 
-    @PutMapping("/messages/{message}/recall")
-    public void retract(@PathVariable UUID room,@PathVariable UUID message,
-                        @RequestParam String generation,HttpServletRequest request) {
-        recall.retract(access.require(request),room,message,sequence(generation));
-    }
 }

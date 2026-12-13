@@ -17,12 +17,10 @@ public class ReadingApi {
     private final ReceiptPreferences preferences;
 
     private final WorkspaceQuery query;
-    private final im.qianyan.identity.SessionService sessions;
 
     public ReadingApi(Access access,ReadingService reading,ReceiptPreferences preferences,
-                      WorkspaceQuery query,im.qianyan.identity.SessionService sessions) {
+                      WorkspaceQuery query) {
         this.query=query;
-        this.sessions=sessions;
         this.preferences=preferences;
         this.access=access;
         this.reading=reading;
@@ -33,7 +31,7 @@ public class ReadingApi {
     public WorkspaceQuery.Snapshot workspace(@RequestParam(required=false) UUID activeRoom,HttpServletRequest req) {
         var user=access.require(req);
         if(activeRoom!=null) access.check(user,activeRoom);
-        var result=query.load(sessions.view(user),activeRoom);
+        var result=query.load(access.view(user),activeRoom);
         if(result.rooms().stream().anyMatch(r->r.view().needsUpgrade()))
             throw new ResponseStatusException(HttpStatus.UPGRADE_REQUIRED,"REFRESH_REQUIRED");
         return result;

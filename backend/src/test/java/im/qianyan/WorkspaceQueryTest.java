@@ -15,9 +15,8 @@ class WorkspaceQueryTest extends SocialFixture {
         transaction.executeWithoutResult(tx->{
             db.update("insert into accounts values(?,?,'disabled')",account,account);
             db.update("insert into relationships(lo,hi,friends,epoch) values('alice',?,true,1)",account);
-            var result=im.qianyan.messaging.DirectConversations.ensure(db,"alice",account);
-            var second=result.room();
-            ReadingState.initialize(db,second,result.created());
+            var second=db.queryForObject("select im.ensure_pair(?,?)",UUID.class,"alice",account);
+
             db.update("""
                 insert into messages(id,conversation_id,sender_id,client_id,seq,body,created_at)
                 select ?,?,?,?,1,'sample',created_at from messages where id=?

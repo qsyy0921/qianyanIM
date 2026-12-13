@@ -20,8 +20,7 @@ public class SessionService {
     private final SecureRandom random=new SecureRandom();
     private final String dummy;
 
-    public record View(String account,String name,UUID sessionId,long expiresAt,long serverTime) {}
-    public record Grant(String token,View view) {}
+    public record Grant(String token,LoginView view) {}
     public record Device(UUID id,String browser,String platform,long issuedAt,long expiresAt,boolean current) {}
 
     public SessionService(JdbcTemplate db,Access access,AttemptWindow limits,Passwords passwords,
@@ -31,16 +30,9 @@ public class SessionService {
         dummy=passwords.encode(UUID.randomUUID().toString());
     }
 
-    public View view(Access.Principal p) {
-        UUID sid=access.lock(p);
-        return db.queryForObject("""
-            select display_name,expires_at,clock_timestamp() as server_time from sessions
-             join accounts on account_id=id where session_id=?
-            """,(rs,i)->new View(p.account(),rs.getString(1),sid,
-                   rs.getTimestamp(2).getTime(),rs.getTimestamp(3).getTime()),sid);
+    public LoginView view(Access.Principal p) {
+        return access.view(p);
     }
-
-
 
     public Grant login(String raw,String password,String address,String agent) {
         final String account;

@@ -1,6 +1,6 @@
 package im.qianyan.groups;
 
-import im.qianyan.identity.SessionService;
+import im.qianyan.identity.LoginView;
 import im.qianyan.reading.WorkspaceQuery;
 import im.qianyan.reading.WorkspaceQuery.*;
 import im.qianyan.reading.ReceiptPreferences.Preference;
@@ -19,11 +19,16 @@ public class GroupWorkspace {
         this.direct=direct;
     }
     public record Invitation(UUID id,UUID groupId,String name,String owner) {}
-    public record View(SessionService.View user,List<Room> rooms,List<Map<String,Object>> requests,
-                     List<Map<String,Object>> blocks,String totalUnread,List<Invitation> invitations) {}
+    public record View(LoginView user,List<Room> rooms,List<Map<String,Object>> requests,
+                     List<Map<String,Object>> blocks,String totalUnread,List<Invitation> invitations,boolean groupsUnavailable) {}
+
+    public View directOnly(LoginView viewer,UUID activeDirect) {
+        var b=direct.load(viewer,activeDirect);
+        return new View(viewer,b.rooms(),b.requests(),b.blocks(),b.totalUnread(),List.of(),true);
+    }
 
     @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public View load(SessionService.View viewer,UUID activeDirect) {
+    public View load(LoginView viewer,UUID activeDirect) {
         var base=direct.load(viewer,activeDirect);
         String me=viewer.account();
         var invitations=db.query("""
@@ -78,6 +83,6 @@ public class GroupWorkspace {
         rooms.sort(Comparator.comparing((Room r)->!r.view().pinned()).thenComparing((Room r)->r.latest()==null?null:r.latest().savedAt(),
             Comparator.nullsLast(Comparator.reverseOrder())).thenComparing(Room::username).thenComparing(Room::id));
         var total=rooms.stream().filter(r->!r.view().muted()).map(r->new BigInteger(r.unread())).reduce(BigInteger.ZERO,BigInteger::add);
-        return new View(viewer,rooms,base.requests(),base.blocks(),total.toString(),invitations);
+        return new View(viewer,rooms,base.requests(),base.blocks(),total.toString(),invitations,false);
     }
 }

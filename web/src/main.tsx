@@ -67,9 +67,9 @@ const labels = { online: '已连接', offline: '连接已断开', syncing: '同�
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
-function Chat({ user, room, exit, refresh, drafts, change, paused, afterChange, manage, deselect, report }: {
+function Chat({ user, room, exit, refresh, drafts, change, paused, limited, afterChange, manage, deselect, report }: {
   deselect:()=>void; report:(s:string)=>void; manage:()=>void; user: Session; room: Room; exit: () => void; refresh: () => Promise<boolean>
-  drafts: Map<string,string>; change: Change; paused:boolean; afterChange:()=>Promise<boolean>
+  drafts: Map<string,string>; change: Change; paused:boolean; limited:boolean; afterChange:()=>Promise<boolean>
 }) {
   const [store] = useState(() => new ChatStore(user.account, room.id,room.group,room.view))
   const [timeline, update] = useState<Timeline>({ pending: [], messages: [], cursor: '0' })
@@ -77,7 +77,7 @@ function Chat({ user, room, exit, refresh, drafts, change, paused, afterChange, 
   const key=draftKey(room.id,room.friendEpoch)
   const [tail,complete]=useState<string>()
   const [hiddenVersion,hide]=useState<string>()
-  const {feed,away,jump}=useReadPosition(room,timeline,tail,!paused && status==='online',user.sessionId,afterChange)
+  const {feed,away,jump}=useReadPosition(room,timeline,tail,!paused && !limited && status==='online',user.sessionId,afterChange)
   const [text, setText] = useState(drafts.get(key) ?? '')
   const [warning, warn] = useState('')
   const [busy, setBusy] = useState('')
@@ -108,7 +108,7 @@ function Chat({ user, room, exit, refresh, drafts, change, paused, afterChange, 
   return <section className="thread">
       <header><div><b>{room.peer}</b> <small>{room.group?room.group.members.length+' 位成员':'@'+room.username}</small></div>
         <small className={status} data-testid="connection">{status === 'offline' && <WifiOff size={14}/>}{labels[status]}</small>
-        {room.group ? <button className="quiet" onClick={manage}>群管理</button> : null}
+        {!limited && <>{room.group ? <button className="quiet" onClick={manage}>群管理</button> : null}
         <details><summary>管理</summary><div>
           <ViewActions room={room} refresh={afterChange} report={report} deselect={deselect}/>
           {!room.group&&<>
@@ -119,11 +119,12 @@ function Chat({ user, room, exit, refresh, drafts, change, paused, afterChange, 
           {!room.blocked && <button onClick={() => confirm('确定拉黑并解除好友关系？') &&
             change('blocks/'+room.username,'PUT',{blockVersion:room.blockVersion})}>拉黑</button>}
           </>}
-        </div></details>
+        </div></details></>}
       </header>
       <div ref={feed} className="feed" role="log" data-cursor={timeline.cursor}>
-        {!last && <div className="empty">向{room.peer}打个招呼吧</div>}
-        {items.map((m, index) => {
+        {limited && <p role="status">会话列表暂不可用。仍可发送，历史和已读将在恢复后更新。</p>}
+        {!limited && !last && <div className="empty">向{room.peer}打个招呼吧</div>}
+        {!limited && items.map((m, index) => {
           const mine = m.senderId === user.account
           const sender=mine?user.name:room.group
             ? room.group.members.find(member=>member.username===m.senderId)?.name??m.senderId :room.peer
@@ -172,7 +173,7 @@ function Home({ user, exit }: { user: Session; exit: () => void }) {
   const [groupSelected,asGroup]=useState(false)
   const choose=(id:string,group:boolean)=>{select(id);asGroup(group);open('')}
   const [panel, open] = useState('')
-  const {workspace,paused,refresh,afterChange,upgrade}=useBoundary(user,exit,panel||groupSelected ? '' : selected)
+  const {workspace,paused,limited,refresh,afterChange,upgrade}=useBoundary(user,exit,panel||groupSelected ? '' : selected,panel ? '' : selected)
   const [drafts] = useState(() => new Map<string,string>())
   useEffect(()=>{
     if(!workspace) return
@@ -208,13 +209,16 @@ function Home({ user, exit }: { user: Session; exit: () => void }) {
   const room = workspace.rooms.find(r => r.id === selected)
   return <main className={'chat' + (paused ? ' paused' : '')} data-session={user.sessionId}>
     {paused && <div className="shield offline" role="status">连接已断开，等待重新核验登录</div>}
-    <aside inert={paused}><Brand/>
+    <aside inert={paused || limited}><Brand/>
+      {workspace.groupsUnavailable && <p role="status">群服务暂不可用，私聊可继续使用</p>}
+      {!limited && <>
       <nav><button onClick={() => {warn('');open('contacts')}}><Users size={17}/>联系人{workspace.requests.length || ''}</button>
         <button aria-label="群聊" onClick={()=>{warn('');open('groups')}}><MessageCircleMore size={17}/>群聊{workspace.invitations.length || ''}</button>
         <button onClick={() => {warn('');open('devices')}}><Monitor size={17}/>设备</button></nav>
       <ConversationList workspace={workspace} active={room?.id} choose={r=>choose(r.id,!!r.group)}/>
       <div className="me"><i>{[...user.name][0]}</i><div>{user.name}<p>@{user.account}</p></div>
         <button title="退出登录" onClick={logout}><LogOut size={19}/></button></div>
+      </>}
     </aside>
     {warning && <div className="notice" role="alert" onClick={() => warn('')}>{warning}</div>}
     {panel ? <section className="panel">
@@ -224,7 +228,7 @@ function Home({ user, exit }: { user: Session; exit: () => void }) {
             choose={id=>choose(id,true)} close={()=>choose('',false)} refresh={afterChange}/>
         : panel === 'contacts' ? <Panel workspace={workspace} change={change}/> : <SessionList/>}
     </section> : room ? <Chat report={warn} deselect={()=>choose('',false)} manage={()=>open('manage')} key={[room.id,room.friendEpoch,room.view.clearedThrough,room.view.contentRevision].join(':')} room={room} user={user} drafts={drafts}
-      refresh={refresh} afterChange={afterChange} paused={paused} exit={exit} change={change}/> :
+      refresh={refresh} afterChange={afterChange} paused={paused} limited={limited} exit={exit} change={change}/> :
       <section className="empty"><h2>{workspace.rooms.length ? '选择一段对话' : '暂无可用对话'}</h2>
         <p>{workspace.rooms.length ? '打开会话，查看聊天记录。' : '通过完整千言号找到朋友，对方同意后即可聊天。'}</p>
         <button onClick={() => open('contacts')}>添加好友</button></section>}

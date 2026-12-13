@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, current, request, timing, type Session } from './api'
-import { refreshQueue, validateRoom, type Workspace } from '../contacts/workspace'
+import { refreshQueue, validateRoom, type Room, type Workspace } from '../contacts/workspace'
 
 export function announce(previous: string) {
   if (!previous || typeof BroadcastChannel === 'undefined') return
@@ -9,10 +9,15 @@ export function announce(previous: string) {
   channel.close()
 }
 
-export function useBoundary(user: Session, exit: () => void, active: string) {
+export function useBoundary(user: Session, exit: () => void, active: string, opened: string) {
   const [workspace, set] = useState<Workspace>()
   const [paused, pause] = useState(!navigator.onLine)
   const [upgrade, setUpgrade] = useState(false)
+  const [limited, limit] = useState(false)
+  const chat = useRef<Room | undefined>(undefined)
+  useLayoutEffect(() => {
+    chat.current = workspace?.rooms.find(r => r.id === opened && r.writable)
+  }, [workspace, opened])
   const selected = useRef('')
   const queue = useMemo(() => refreshQueue(async valid => {
     if (!navigator.onLine || current() !== user.sessionId) return false
@@ -27,6 +32,7 @@ export function useBoundary(user: Session, exit: () => void, active: string) {
       if (next.rooms.some(r => r.acknowledged && r.id !== room) ||
           next.rooms.filter(r=>!r.view.muted).reduce((n,r) => n + BigInt(r.unread),0n).toString() !== next.totalUnread)
         throw new Error('会话快照不一致')
+      limit(false)
       set(next)
       setUpgrade(false)
       pause(false)
@@ -36,6 +42,25 @@ export function useBoundary(user: Session, exit: () => void, active: string) {
       if (!valid() || current() !== user.sessionId) return false
       if (err instanceof ApiError && err.status === 401) exit()
       else {
+        // Only a confirmed server outage may enter compose-only mode. A timeout,
+        // stale login or invalid response still conceals the entire workspace.
+        const open = chat.current
+        if (open && navigator.onLine && err instanceof ApiError && err.status >= 500) {
+          try {
+            const signal = AbortSignal.timeout(2500)
+            const session = await request<Session>('session','GET',undefined,signal)
+            if (session.sessionId !== user.sessionId) { exit(); return false }
+            if (open.group) await request('groups/'+open.id+'/messages?limit=1&generation='+open.group.generation,'GET',undefined,signal,'v4')
+            else await request('conversations/'+open.id+'/messages?limit=1','GET',undefined,signal)
+            if (!valid() || chat.current !== open || current() !== user.sessionId || !navigator.onLine) return false
+            limit(true)
+            pause(false)
+            return false
+          } catch (failure) {
+            if (!valid() || current() !== user.sessionId) return false
+            if (failure instanceof ApiError && failure.status === 401) { exit(); return false }
+          }
+        }
         setUpgrade(err instanceof ApiError && [404,426].includes(err.status))
         pause(true)
       }
@@ -84,5 +109,5 @@ export function useBoundary(user: Session, exit: () => void, active: string) {
       clearTimeout(timeout)
     }
   }, [user, exit, refresh, afterChange, conceal])
-  return { workspace, paused, refresh, afterChange, upgrade }
+  return { workspace, paused, limited, refresh, afterChange, upgrade }
 }

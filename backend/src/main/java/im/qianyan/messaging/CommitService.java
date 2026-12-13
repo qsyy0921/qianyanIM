@@ -66,7 +66,7 @@ public class CommitService {
         if(group) {
             access.lock(user);
             long generation=im.qianyan.identity.RequestBoundary.sequence(expected);
-            long floor=im.qianyan.groups.GroupPolicy.lock(db,room,user.account(),generation,true);
+            long floor=access.member(user,room,generation,true);
             return new Grant(generation,Math.max(floor,im.qianyan.personal.PersonalService.floor(db,room,user.account(),generation)));
         }
         access.check(user,room);

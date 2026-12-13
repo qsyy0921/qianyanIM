@@ -24,15 +24,14 @@ public class ReadingService {
     public String advanceGroup(Access.Principal user,UUID room,long through,UUID messageId,long generation) {
         return transaction.execute(tx->{
             access.lock(user);
-            long floor=im.qianyan.groups.GroupPolicy.lock(db,room,user.account(),generation,false);
+            long floor=access.member(user,room,generation,false);
             if(through<=Math.max(floor,im.qianyan.personal.PersonalService.floor(db,room,user.account(),generation)) || !db.queryForObject("""
                 select exists(select from messages where conversation_id=? and id=? and seq=?)
                 """,Boolean.class,room,messageId,through))
                 throw new ResponseStatusException(HttpStatus.valueOf(422),"INVALID_READ_TARGET");
             return db.queryForObject("""
-                update group_members set read_seq=greatest(read_seq,?)
-                where conversation_id=? and account_id=? and active and generation=? returning read_seq::text
-                """,String.class,through,room,user.account(),generation);
+                select * from im.advance_group(?,?,?,?)
+                """,String.class,room,user.account(),generation,through);
         });
     }
 

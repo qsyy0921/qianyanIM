@@ -9,10 +9,9 @@ public class SessionGuard {
     private final JdbcTemplate db;
     public SessionGuard(JdbcTemplate db) { this.db=db; }
     public UUID lock(Access.Principal user) {
-        var ids=db.queryForList("""
-            select session_id from sessions where token_hash=? and account_id=?
-              and expires_at>clock_timestamp() and revoked_at is null for share
-            """,UUID.class,user.hash(),user.account());
+        var ids=db.query("""
+            select session_id,set_config('qy.viewer',?,true) from im.live_session(?,?)
+            """,(rs,i)->rs.getObject(1,UUID.class),user.account(),user.hash(),user.account());
         if(ids.isEmpty()) throw denied();
         return ids.getFirst();
     }

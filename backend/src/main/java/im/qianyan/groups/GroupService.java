@@ -1,6 +1,6 @@
 package im.qianyan.groups;
 
-import im.qianyan.delivery.Subscriptions;
+import im.qianyan.delivery.Events;
 import im.qianyan.identity.Access;
 import im.qianyan.identity.AccountName;
 import im.qianyan.identity.RequestBoundary;
@@ -20,9 +20,9 @@ public class GroupService {
     private final JdbcTemplate db;
     private final Access access;
     private final TransactionTemplate tx;
-    private final Subscriptions sockets;
+    private final Events sockets;
 
-    public GroupService(JdbcTemplate db,Access access,TransactionTemplate tx,Subscriptions sockets) {
+    public GroupService(JdbcTemplate db,Access access,TransactionTemplate tx,Events sockets) {
         this.db=db;
         this.access=access;
         this.tx=tx;
@@ -67,8 +67,7 @@ public class GroupService {
     }
 
     private UUID create(String owner,String name) {
-        UUID room=UUID.randomUUID();
-        db.update("insert into conversations(id) values(?)",room);
+        UUID room=db.queryForObject("select im.new_group_room()",UUID.class);
         db.update("insert into chat_groups(conversation_id,owner_id,name) values(?,?,?)",room,owner,name);
         join(room,owner);
         return room;
@@ -83,7 +82,7 @@ public class GroupService {
         String peer=deciding?actor:"invite".equals(cmd.action())?AccountName.lookup(cmd.username()):null;
         Long epoch=peer==null?null:friendship(owner,peer);
         // Wait for the same row as a sender, then take a fresh statement snapshot.
-        db.queryForList("select id from conversations where id=? for update",room);
+        db.queryForList("select im.room_fence(?,true)",room);
         if(!db.queryForObject("select not dissolved from chat_groups where conversation_id=?",Boolean.class,room))
             throw denied();
         switch(cmd.action()) {
@@ -111,7 +110,7 @@ public class GroupService {
     private long friendship(String owner,String peer) {
         String first=owner.compareTo(peer)<0?owner:peer;
         return db.queryForList("""
-            select epoch from relationships where lo=? and hi=? and friends and not lo_block and not hi_block for share
+            select * from im.friends_now(?,?)
             """,Long.class,first,first.equals(owner)?peer:owner)
             .stream().findFirst().orElseThrow(im.qianyan.social.DirectPolicy::denied);
     }
@@ -148,14 +147,14 @@ public class GroupService {
     private void join(UUID group,String actor) {
         if(db.queryForObject("select count(*) from group_members where conversation_id=? and active",
                 Integer.class,group)>=20) throw conflict();
-        db.update("insert into participants values(?,?) on conflict do nothing",group,actor);
+        db.queryForList("select im.attach_member(?,?)",group,actor);
         int affected=db.update("""
             insert into group_members(conversation_id,account_id,joined_after)
-            select id,?,last_seq from conversations where id=?
+            values(?,?,im.room_fence(?,true))
             on conflict(conversation_id,account_id) do update
-            set active=true,generation=group_members.generation+1,joined_after=excluded.joined_after,read_seq=0
+            set active=true,generation=group_members.generation+1,joined_after=excluded.joined_after
             where not group_members.active
-            """,actor,group);
+            """,group,actor,group);
         if(affected!=1) throw conflict();
     }
 }

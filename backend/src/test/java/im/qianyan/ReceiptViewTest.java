@@ -32,7 +32,7 @@ class ReceiptViewTest extends SocialFixture {
         assertNull(range(w,viewer));
     }
 
-    private ReceiptView range(WorkspaceQuery w,im.qianyan.identity.SessionService.View viewer) {
+    private ReceiptView range(WorkspaceQuery w,im.qianyan.identity.LoginView viewer) {
         return w.load(viewer,room).rooms().stream().filter(r->r.id().equals(room)).findFirst().orElseThrow().acknowledged();
     }
 }

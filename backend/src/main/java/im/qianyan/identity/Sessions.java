@@ -1,6 +1,6 @@
 package im.qianyan.identity;
 
-import im.qianyan.delivery.Subscriptions;
+import im.qianyan.delivery.Events;
 import jakarta.servlet.http.*;
 import java.util.*;
 import org.springframework.http.*;
@@ -13,8 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class Sessions {
     private final Access access;
     private final SessionService service;
-    private final Subscriptions sockets;
-    public Sessions(Access access,SessionService service,Subscriptions sockets) {
+    private final Events sockets;
+    public Sessions(Access access,SessionService service,Events sockets) {
         this.access=access; this.service=service; this.sockets=sockets;
     }
     public record Login(String username,String password) {}
@@ -25,7 +25,7 @@ public class Sessions {
     }
 
     @PostMapping("/session")
-    public SessionService.View login(@RequestBody Login input,HttpServletRequest req,HttpServletResponse res) {
+    public LoginView login(@RequestBody Login input,HttpServletRequest req,HttpServletResponse res) {
         if(req.getCookies()!=null) {
             try {
                 access.require(new jakarta.servlet.http.HttpServletRequestWrapper(req) {
@@ -42,7 +42,7 @@ public class Sessions {
         return grant.view();
     }
     @GetMapping("/session") @Transactional
-    public SessionService.View current(HttpServletRequest req) {return service.view(access.require(req));}
+    public LoginView current(HttpServletRequest req) {return service.view(access.require(req));}
 
     @GetMapping("/sessions") @Transactional
     public List<SessionService.Device> list(HttpServletRequest req) {return service.list(access.require(req));}

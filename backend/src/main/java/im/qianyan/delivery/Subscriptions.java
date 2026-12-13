@@ -13,7 +13,7 @@ import org.springframework.web.socket.*;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 @Component
-public class Subscriptions extends TextWebSocketHandler {
+public class Subscriptions extends TextWebSocketHandler implements Events {
     private final Access access;
     private final Map<String,Peer> peers = new ConcurrentHashMap<>();
 

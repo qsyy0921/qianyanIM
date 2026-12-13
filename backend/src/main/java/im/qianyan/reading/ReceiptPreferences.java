@@ -26,12 +26,11 @@ public class ReceiptPreferences {
         return transaction.execute(tx->{
             access.check(user,room);
             long current=db.queryForObject("""
-                select case when friends and not lo_block and not hi_block then epoch else 0 end
-                from relationships r join direct_pairs using(lo,hi) where conversation_id=? for update of r
-                """,Long.class,room);
+                select * from im.pair_fence(?,?,true)
+                """,Long.class,room,user.account());
             if(current==0) throw DirectPolicy.denied();
             if(current!=epoch) throw new ResponseStatusException(HttpStatus.CONFLICT,"STALE_EPOCH");
-            long last=db.queryForObject("select last_seq from conversations where id=? for update",Long.class,room);
+            long last=db.queryForObject("select im.room_fence(?,true)",Long.class,room);
             long prior=db.queryForObject("""
                 select preference_version from participant_read_state where conversation_id=? and account_id=? for update
                 """,Long.class,room,user.account());
@@ -46,18 +45,5 @@ public class ReceiptPreferences {
                 """,(rs,i)->new Preference(rs.getBoolean(1),rs.getString(2)),
                 enabled,last,enabled,epoch,enabled,room,user.account());
         });
-    }
-
-    // Only called after the relationship is locked, before its termination commits.
-    public static void resetPair(JdbcTemplate db,UUID room) {
-        var rows=db.queryForList("""
-            select account_id from participant_read_state where conversation_id=?
-            order by account_id collate "C" for update
-            """,String.class,room);
-        if(rows.size()!=2) throw new IllegalStateException("Incomplete direct reading state");
-        db.update("""
-            update participant_read_state set share_after_seq=null,share_friend_epoch=null,
-                share_enabled=false,preference_version=preference_version+1 where conversation_id=?
-            """,room);
     }
 }

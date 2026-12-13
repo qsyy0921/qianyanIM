@@ -43,7 +43,7 @@ public class History {
     @org.springframework.transaction.annotation.Transactional
     public Page readGroup(Access.Principal user,UUID room,long after,Long until,int limit,long generation) {
         access.lock(user);
-        long floor=im.qianyan.groups.GroupPolicy.lock(db,room,user.account(),generation,false);
+        long floor=access.member(user,room,generation,false);
         return page(room,after,until,limit,Math.max(floor,im.qianyan.personal.PersonalService.floor(db,room,user.account(),generation)));
     }
 

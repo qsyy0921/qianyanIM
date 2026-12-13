@@ -17,6 +17,7 @@ export type View = {
 }
 export type Room = {group?:Group;view:View} & Person & Reading & { id: string; writable: boolean; friendEpoch: string; blocked: boolean }
 export type Workspace = {
+  groupsUnavailable?: boolean
   user: Session
   rooms: Room[]
   invitations: {id:string;groupId:string;name:string;owner:string}[]

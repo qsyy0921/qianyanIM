@@ -14,6 +14,13 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /** Injected into the disposable test bundle only. Never shipped in the normal jar. */
 @Component
 public class FaultDataSource implements BeanPostProcessor {
+    private static void pause(Connection c,int marker) throws SQLException,InterruptedException {
+        try (var s=c.createStatement()) {
+            s.execute("select pg_advisory_xact_lock("+marker+")");
+        }
+        Thread.sleep(20000);
+        throw new SQLException("rehearsal did not interrupt writer");
+    }
     @Override
     public Object postProcessAfterInitialization(Object bean, String name) {
         if (!(bean instanceof DataSource pool)) return bean;
@@ -34,8 +41,12 @@ public class FaultDataSource implements BeanPostProcessor {
                                 s.execute("select 1/0");
                             }
                         }
+                        if ("commit".equals(method.getName()) && "hold-before".equals(mode))
+                            pause(c,600601);
                         try {
                             Object result=method.invoke(c,args);
+                            if ("commit".equals(method.getName()) && "hold-after".equals(mode))
+                                pause(c,600602);
                             if ("unknown".equals(mode) && method.getName().equals("commit")) {
                                 c.abort(Runnable::run);
                                 throw new SQLException("commit response lost","08006");

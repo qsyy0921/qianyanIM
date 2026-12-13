@@ -11,7 +11,7 @@ class AttemptWindowTest extends SocialFixture {
         for(int i=0;i<4;i++) transaction.executeWithoutResult(t->limits.register(key));
         Callable<Boolean> tryOnce=()->{
             try { transaction.executeWithoutResult(t->limits.register(key)); return true; }
-            catch(im.qianyan.limits.AttemptWindow.Limited e){ assertTrue(e.seconds>0); return false; }
+            catch(im.qianyan.limits.Limited e){ assertTrue(e.seconds>0); return false; }
         };
         try(var pool=Executors.newVirtualThreadPerTaskExecutor()){
             var a=pool.submit(tryOnce);

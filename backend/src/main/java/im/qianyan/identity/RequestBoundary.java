@@ -63,7 +63,13 @@ public class RequestBoundary extends OncePerRequestFilter {
             res.getWriter().write("{\"code\":\"REFRESH_REQUIRED\",\"requestId\":\""+attempt+"\",\"message\":\"请刷新页面升级\"}");
             return;
         }
-        if (req.getRequestURI().startsWith("/actuator")) {
+        if (req.getRequestURI().startsWith("/internal/")) {
+            if (!"POST".equals(req.getMethod()) || req.getHeader("X-QY-Caller")==null ||
+                    req.getHeader("Authorization")==null || req.getContentLengthLong()>512) {
+                res.setStatus(403);
+                return;
+            }
+        } else if (req.getRequestURI().startsWith("/actuator")) {
             if (!MessageDigest.isEqual(bearer.getBytes(StandardCharsets.UTF_8),
                     String.valueOf(req.getHeader("Authorization")).getBytes(StandardCharsets.UTF_8))) {
                 res.setStatus(403);

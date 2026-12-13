@@ -57,11 +57,11 @@ public class PersonalService {
                                  long generation,boolean writable) {
         access.lock(user);
         long joined=0;
-        if(generation!=0) joined=GroupPolicy.lock(db,room,user.account(),generation,true);
+        if(generation!=0) joined=access.member(user,room,generation,true);
         else {
             access.check(user,room);
             if(DirectPolicy.lock(db,room,user.account())==0 && writable) throw DirectPolicy.denied();
-            db.queryForList("select id from conversations where id=? for update",room);
+            db.queryForList("select im.room_fence(?,true)",room);
         }
         return Math.max(joined,floor(db,room,user.account(),generation));
     }
@@ -82,16 +82,20 @@ public class PersonalService {
                 insert into personal_views(conversation_id,account_id,generation) values(?,?,?)
                 on conflict do nothing
                 """,room,me,generation);
+            if ("clear".equals(kind)) {
+                if (!Boolean.TRUE.equals(db.queryForObject("select im.clear_visible(?,?,?,?,?)",
+                        Boolean.class,room,me,generation,through,expected)))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,"STATE_CHANGED");
+                return;
+            }
             String field=switch(kind) {
                 case "pin" -> "pinned=?";
                 case "mute" -> "muted=?";
                 case "archive" -> "archive_through=?";
-                case "clear" -> "cleared_through=greatest(cleared_through,?)";
                 default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_OPERATION");
             };
             Object next=switch(kind) {
                 case "archive" -> value?through:null;
-                case "clear" -> through;
                 default -> value;
             };
             if(db.update("update personal_views set "+field+",version=version+1 "+

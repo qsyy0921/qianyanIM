@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class DirectoryTest extends SocialFixture {
     @Test void exactLookupAndRateLimit() {
-        var api=new SocialApi(access,sessions,contacts,db,limits);
+        var api=new SocialApi(access,contacts,db,limits);
         var req=new MockHttpServletRequest("GET","/api/v2/workspace");
         fails(401,()->api.lookup(new SocialApi.Query("bob"),req));
         req.setCookies(new Cookie("qy_session",token));

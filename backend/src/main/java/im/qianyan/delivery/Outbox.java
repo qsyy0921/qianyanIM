@@ -12,9 +12,9 @@ import org.springframework.dao.DataAccessException;
 public class Outbox {
     private static final Logger LOG=LoggerFactory.getLogger(Outbox.class);
     private final JdbcTemplate db;
-    private final Subscriptions sockets;
+    private final Events sockets;
 
-    public Outbox(JdbcTemplate db, Subscriptions sockets) {
+    public Outbox(JdbcTemplate db, Events sockets) {
         this.db=db;
         this.sockets=sockets;
     }

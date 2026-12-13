@@ -2,8 +2,7 @@ package im.qianyan.social;
 
 import im.qianyan.identity.*;
 import im.qianyan.limits.AttemptWindow;
-import im.qianyan.messaging.DirectConversations;
-import im.qianyan.delivery.Subscriptions;
+import im.qianyan.delivery.Events;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,9 +17,9 @@ public class Contacts {
     private final Access access;
     private final AttemptWindow limits;
     private final TransactionTemplate tx;
-    private final Subscriptions sockets;
+    private final Events sockets;
 
-    public Contacts(JdbcTemplate db,Access access,AttemptWindow limits,TransactionTemplate tx,Subscriptions sockets) {
+    public Contacts(JdbcTemplate db,Access access,AttemptWindow limits,TransactionTemplate tx,Events sockets) {
         this.db=db; this.access=access; this.limits=limits; this.tx=tx; this.sockets=sockets;
     }
 
@@ -85,8 +84,6 @@ public class Contacts {
                 }
                 default -> throw denied();
             };
-            if(s.friends && (kind.equals("delete") || kind.equals("block")))
-                im.qianyan.reading.ReceiptPreferences.resetPair(db,s.room);
             db.update("insert into social_operations values(?,?,?,?)",actor,cmd.operationId(),fingerprint,value);
             return new Outcome(value,s.friends && (kind.equals("delete")||kind.equals("block"))?s.room:null);
         });
@@ -103,7 +100,7 @@ public class Contacts {
             select coalesce(ceil(extract(epoch from max(decided_at)+interval '24 hours'-clock_timestamp())),0)
             from friend_requests where lo=? and hi=? and sender=? and status='REJECTED'
             """,Long.class,lo,hi,actor);
-        if(remaining>0) throw new AttemptWindow.Limited(remaining);
+        if(remaining>0) throw new im.qianyan.limits.Limited(remaining);
         limits.check("apply",key,60,5);
         UUID id=UUID.randomUUID();
         db.update("insert into friend_requests(id,lo,hi,sender,status) values(?,?,?,?,'PENDING')",id,lo,hi,actor);
@@ -120,9 +117,7 @@ public class Contacts {
         finish(id,status);
         db.update("update relationships set revision=revision+1,friends=?,epoch=epoch+? where lo=? and hi=?",accept,accept?1:0,lo,hi);
         if(!accept) return status;
-        var result=DirectConversations.ensure(db,lo,hi);
-        im.qianyan.reading.ReadingState.initialize(db,result.room(),result.created());
-        return result.room().toString();
+        return db.queryForObject("select im.ensure_pair(?,?)",UUID.class,lo,hi).toString();
     }
     private void finish(UUID id,String value) {
         db.update("update friend_requests set status=?,decided_at=clock_timestamp() where id=?",value,id);

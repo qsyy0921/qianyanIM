@@ -8,9 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 public final class DirectPolicy {
     public static long lock(JdbcTemplate db,UUID room,String account) {
         var rows=db.queryForList("""
-            select case when friends and not lo_block and not hi_block then epoch else 0 end
-            from direct_pairs d join relationships r using(lo,hi)
-            where conversation_id=? and ? in (lo,hi) for share of r
+            select * from im.pair_fence(?,?,false)
             """,Long.class,room,account);
         if(rows.isEmpty()) throw denied();
         return rows.getFirst();

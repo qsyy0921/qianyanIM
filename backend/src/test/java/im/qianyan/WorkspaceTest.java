@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WorkspaceTest extends SocialFixture {
     @Test void scopedToParticipant() {
-        var api=new SocialApi(access,sessions,contacts,db,limits);
+        var api=new SocialApi(access,contacts,db,limits);
         var req=new MockHttpServletRequest("GET","/api/v2/workspace");
         req.setCookies(new Cookie("qy_session",token));
         var workspace=api.workspace(req);

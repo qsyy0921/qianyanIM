@@ -1,9 +1,9 @@
 package im.qianyan.reading;
 
-import im.qianyan.identity.SessionService;
+import im.qianyan.identity.LoginView;
 import im.qianyan.personal.PersonalService;
 import im.qianyan.social.DirectPolicy;
-import im.qianyan.social.SocialApi;
+import im.qianyan.social.ContactProjection;
 import java.math.BigInteger;
 import java.util.*;
 import org.springframework.dao.DataRetrievalFailureException;
@@ -25,7 +25,7 @@ public class WorkspaceQuery {
                        ReceiptPreferences.Preference myReceipt,ReceiptView acknowledged,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                        Group group,PersonalService.View view) {}
-    public record Snapshot(SessionService.View user,List<Room> rooms,List<Map<String,Object>> requests,
+    public record Snapshot(LoginView user,List<Room> rooms,List<Map<String,Object>> requests,
                            List<Map<String,Object>> blocks,String totalUnread) {}
     // c = conversation, b = baseline, mine = viewer, contact = authorized relationship.
     public static final String INCOMING="""
@@ -37,7 +37,7 @@ public class WorkspaceQuery {
         ) incoming on true
         """;
 
-    private static final String SNAPSHOT="with contact as ("+SocialApi.CONTACTS+")"+"""
+    private static final String SNAPSHOT="with contact as ("+ContactProjection.CONTACTS+")"+"""
         select contact.*,"""+PersonalService.DIRECT+"""
             c.last_seq, b.floor_seq, mine.read_seq, mine.share_enabled,
             mine.preference_version, peer_state.account_id as other_member,
@@ -58,7 +58,7 @@ public class WorkspaceQuery {
         order by coalesce(v.pinned,false) desc,last_msg.created_at desc nulls last,contact.username collate "C"
         """;
 
-    public Snapshot load(SessionService.View viewer,UUID active) {
+    public Snapshot load(LoginView viewer,UUID active) {
         String me=viewer.account();
         var rooms=new ArrayList<Room>();
         var requests=new ArrayList<Map<String,Object>>();

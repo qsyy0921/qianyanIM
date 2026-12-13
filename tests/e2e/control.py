@@ -13,7 +13,12 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"deploy"))
 from cluster import ROOT, STORAGE, connect, run, baseline
 from database import accounts, sql as raw_sql, prepare
-ISOLATED="qianyanim_e2e005"
+import os
+SIX=os.environ.get('QY_SIX')=='1'
+if SIX:
+    import fleet
+    from services import LIVE,prepare
+ISOLATED=LIVE if SIX else 'qianyanim_e2e005'
 def sql(db,query):
     return raw_sql(db,query,ISOLATED)
 from release import CURRENT, JAR, activate, checked, start, stop, validate
@@ -38,6 +43,9 @@ def observe(ids,markers):
         samples=json.loads(metrics)["data"]["result"]
         values={s["metric"]["__name__"]+s["metric"].get("outcome",s["metric"]["job"] if s["metric"]["__name__"]=="up" else ""):
                 float(s["value"][1]) for s in samples}
+        if SIX:
+            app_targets=[s for s in samples if s['metric']['__name__']=='up' and s['metric']['job']=='qianyanim-001-app']
+            values['ready_services']=sum(int(s['value'][1]) for s in app_targets)
         report=dict(stored=int(sql(db,"select count(*) from messages")),metrics=values,
           leaks=sum(m in logs or m in metrics for m in markers+list(accounts().values()) if m),
           traces=[line for line in logs.splitlines() if any(i in line for i in ids)
@@ -94,8 +102,54 @@ def transition(mode):
         return dict(before=before,after=after,start=started,ready=time.time(),
                     mounts=[m["destination"] for m in mounts])
 
+def split_transition(mode):
+    role='messaging'
+    with connect(2) as db,connect(3) as app:
+        started=time.time()
+        before=CURRENT.read_text()
+        if fleet.STATE.exists():
+            state=fleet.read()
+            assert state['db']==LIVE
+            before=state['running'][role]
+        if mode=='restore':
+            fleet.restore(app,db)
+            after=CURRENT.read_text()
+        elif not fleet.STATE.exists():
+            assert mode in ('fault','replace')
+            state=fleet.begin(app,db,LIVE,mode=='fault')
+            after=state['running'][role]
+        elif mode in ('restart','replace'):
+            after=before if mode=='restart' else fleet.bundle(app,role,LIVE)
+            fleet.switch(app,state,role,after)
+        else:
+            assert mode in ('rollback','oldFallback')
+            bad=fleet.bundle(app,role,LIVE,broken=True)
+            try:
+                fleet.switch(app,state,role,bad)
+                raise AssertionError('invalid release started')
+            except RuntimeError as ex:
+                if 'stopped '+bad not in str(ex): raise
+            after=fleet.read()['running'][role]
+            assert after==before
+            if mode=='oldFallback':
+                old=next(p.parent.name for p in (STORAGE/'releases').glob('*/manifest.json')
+                         if json.loads(p.read_text()).get('jar') and 'authorization' not in json.loads(p.read_text())
+                         and not any(t in p.parent.name for t in ('fault','rollback')))
+                try:
+                    validate(app,old,staging=True)
+                    raise AssertionError('unsupported release')
+                except RuntimeError as ex:
+                    if 'Incompatible' not in str(ex): raise
+                return dict(legacyRejected=True,retained=after,repaired=time.time()-started)
+        return dict(before=before,after=after,start=started,ready=time.time())
+
 def main():
     mode=sys.argv[1]
+    if SIX and mode.startswith('six-'):
+        import service_actions
+        with contextlib.redirect_stdout(sys.stderr): return service_actions.action(mode[4:],sys.argv[2:])
+    if SIX and mode in ('oldFallback','fault','restart','replace','rollback','restore'):
+        with contextlib.redirect_stdout(sys.stderr): return split_transition(mode)
     if mode=="prepare":
         with connect(2) as db,contextlib.redirect_stdout(sys.stderr):
             prepare(db,ISOLATED)
@@ -105,7 +159,8 @@ def main():
         with connect(3) as app,connect(2) as db:
             if validate(app,CURRENT.read_text())["isolated"]:
                 raise RuntimeError("Restore the demo first")
-            raw_sql(db,"DROP DATABASE IF EXISTS qianyanim_e2e005")
+            if SIX and fleet.STATE.exists(): raise RuntimeError('active rehearsal')
+            raw_sql(db,"DROP DATABASE IF EXISTS "+ISOLATED)
             return True
     if mode=="legacy":
         from database import migrate,summary

@@ -13,12 +13,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v2")
 public class SocialApi {
     private final Access access;
-    private final SessionService sessions;
     private final Contacts contacts;
     private final JdbcTemplate db;
     private final AttemptWindow limits;
-    public SocialApi(Access access,SessionService sessions,Contacts contacts,JdbcTemplate db,AttemptWindow limits) {
-        this.access=access; this.sessions=sessions; this.contacts=contacts; this.db=db; this.limits=limits;
+    public SocialApi(Access access,Contacts contacts,JdbcTemplate db,AttemptWindow limits) {
+        this.access=access; this.contacts=contacts; this.db=db; this.limits=limits;
     }
     public record Query(String username) {}
     @PostMapping("/directory/lookup") @Transactional
@@ -38,27 +37,14 @@ public class SocialApi {
             """,actor,actor,actor,actor,peer,actor).stream().findFirst().orElseGet(Map::of);
     }
 
-    public static final String CONTACTS="""
-            select a.id as username,a.display_name as peer,
-              (case when r.lo=? then lo_version else hi_version end)::text as "blockVersion",
-              case when r.lo=? then lo_block else hi_block end as blocked,
-              friends as writable,epoch::text as "friendEpoch",p.conversation_id as room,
-              f.id as request,f.sender<>? as incoming
-            from relationships r join accounts a on a.id=case when r.lo=? then r.hi else r.lo end
-            left join direct_pairs d using(lo,hi)
-            left join participants p on p.conversation_id=d.conversation_id and p.account_id=?
-            left join friend_requests f on f.lo=r.lo and f.hi=r.hi and status='PENDING'
-            where ? in(r.lo,r.hi)
-            """;
-
     @GetMapping("/workspace") @Transactional
     public Map<String,Object> workspace(HttpServletRequest req) {
-        var user=sessions.view(access.require(req));
+        var user=access.view(access.require(req));
         var rooms=new ArrayList<Map<String,Object>>();
         var requests=new ArrayList<Map<String,Object>>();
         var blocks=new ArrayList<Map<String,Object>>();
         String me=user.account();
-        for(var row:db.queryForList(CONTACTS+" order by a.id",me,me,me,me,me,me)) {
+        for(var row:db.queryForList(ContactProjection.CONTACTS+" order by a.id",me,me,me,me,me,me)) {
             var base=Map.of("username",row.get("username"),"peer",row.get("peer"),"blockVersion",row.get("blockVersion"));
             if(Boolean.TRUE.equals(row.get("blocked"))) blocks.add(base);
             if(row.get("room")!=null) {

@@ -106,6 +106,8 @@ def pack(name, jar=None, *, isolated=False):
         import zipfile
         if zipfile.is_zipfile(jar):
             with zipfile.ZipFile(jar) as z:
+                if "BOOT-INF/classes/im/qianyan/PeerHttp.class" in z.namelist():
+                    raise ValueError("006 requires build_services.py and fleet.py")
                 if "BOOT-INF/classes/im/qianyan/social/DirectPolicy.class" not in z.namelist():
                     raise ValueError("missing v2 authorization")
                 if "BOOT-INF/classes/im/qianyan/personal/PersonalApi.class" not in z.namelist():

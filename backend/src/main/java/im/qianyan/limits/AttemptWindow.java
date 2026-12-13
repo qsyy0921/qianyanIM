@@ -12,14 +12,6 @@ public class AttemptWindow {
     private final JdbcTemplate db;
     public AttemptWindow(JdbcTemplate db) {this.db=db;}
 
-    public static class Limited extends ResponseStatusException {
-        public final long seconds;
-        public Limited(long seconds) {
-            super(HttpStatus.TOO_MANY_REQUESTS,"LIMITED");
-            this.seconds=Math.max(1,seconds);
-        }
-    }
-
     public void lock(String scope,String key) {
         db.update("""
             insert into limit_subjects(scope,subject) values(?,?)
@@ -47,6 +39,9 @@ public class AttemptWindow {
         check("registration",key,600,5);
         add("registration",key);
     }
+    @org.springframework.beans.factory.annotation.Value("${im.role:identity}")
+    private String role;
+
     @Scheduled(fixedDelay=60000)
     public void sweep() {
         db.update("""
@@ -55,6 +50,6 @@ public class AttemptWindow {
               limit 200 for update skip locked) and touched<now()-interval '20 minutes'
             """);
         db.update("delete from limit_events where occurred<now()-interval '20 minutes'");
-        db.update("delete from sessions where expires_at<=now()-interval '1 day'");
+        if ("identity".equals(role)) db.update("delete from sessions where expires_at<=now()-interval '1 day'");
     }
 }

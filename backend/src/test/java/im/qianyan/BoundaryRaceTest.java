@@ -71,6 +71,36 @@ class BoundaryRaceTest extends SocialFixture {
         assertEquals(0,db.queryForObject("select count(*) from messages where client_id=?",Integer.class,client));
     }
 
+    @Test void blockBeforeSend() throws Exception { raceBlock(true); }
+    @Test void blockAfterSend() throws Exception { raceBlock(false); }
+
+    private void raceBlock(boolean blockFirst) throws Exception {
+        var client=UUID.randomUUID();
+        Runnable block=()->call(user,"block",null,null);
+        Runnable send=()->commits.submit(other,room,client,"race");
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var second=transaction.execute(tx->{
+                db.queryForList("select revision from relationships where lo='alice' and hi=? for update",peer);
+                int pid=db.queryForObject("select pg_backend_pid()",Integer.class);
+                var waiting=pool.submit(()->{
+                    if(blockFirst) fails(403,send::run); else block.run();
+                });
+                long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+                while(!db.queryForObject("select exists(select from pg_stat_activity where ?=any(pg_blocking_pids(pid)))",
+                                         Boolean.class,pid)) {
+                    db.queryForList("select pg_stat_clear_snapshot()");
+                    if(System.nanoTime()>until) fail("expected a real lock waiter");
+                }
+                if(blockFirst) block.run(); else send.run();
+                return waiting;
+            });
+            second.get(10,TimeUnit.SECONDS);
+        }
+        assertEquals(blockFirst?0:1,db.queryForObject(
+            "select count(*) from messages join outbox on message_id=id where client_id=?",Integer.class,client));
+        fails(403,()->commits.submit(other,room,UUID.randomUUID(),"post-block"));
+    }
+
     @Test void deadWorkerCannotSendAcrossEpochAndQuarantineIsRecoverable() {
         db.update("update outbox set sent_at=now() where sent_at is null");
         var id=commits.submit(user,room,UUID.randomUUID(),"old").message().messageId();

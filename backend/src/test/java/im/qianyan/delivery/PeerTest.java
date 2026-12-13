@@ -26,6 +26,31 @@ public class PeerTest {
         assertTrue(peer.queue.isEmpty());
     }
 
+    @Test void blockedWriterDoesNotBlockSiblingOrReconnection() throws Exception {
+        var slow=mock(WebSocketSession.class);
+        var fast=mock(WebSocketSession.class);
+        var again=mock(WebSocketSession.class);
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        for(var socket:java.util.List.of(slow,fast,again)) when(socket.isOpen()).thenReturn(true);
+        doAnswer(inv->{entered.countDown();release.await(5,java.util.concurrent.TimeUnit.SECONDS);return null;})
+            .when(slow).sendMessage(any());
+        doAnswer(inv->{when(slow.isOpen()).thenReturn(false);release.countDown();return null;}).when(slow).close();
+        var stuck=new Subscriptions.Peer(slow);
+        var healthy=new Subscriptions.Peer(fast);
+        stuck.allowed=healthy.allowed=()->true;
+        stuck.offer("ready");
+        assertTrue(entered.await(2,java.util.concurrent.TimeUnit.SECONDS));
+        healthy.offer("{\"seq\":2}");
+        verify(fast,timeout(1500)).sendMessage(any());
+        for(int i=0;i<65;i++) stuck.offer("pong");
+        verify(slow).close();
+        var restored=new Subscriptions.Peer(again);
+        restored.allowed=()->true;
+        restored.offer("ready");
+        verify(again,timeout(1500)).sendMessage(any());
+    }
+
     @Test void revokedAccessClosesSocket() throws Exception {
         var access=mock(Access.class);
         var socket=mock(WebSocketSession.class);
