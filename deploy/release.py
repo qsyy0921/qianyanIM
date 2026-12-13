@@ -72,9 +72,21 @@ def checked(name):
         raise ValueError("Unrecognized instance")
     return name
 
+def boot_unit(name):
+    """Only normal demo releases can have a pinned container supervisor."""
+    if re.fullmatch(r"qy001-[0-9a-f]{10}",checked(name)):
+        return f"qianyanim-001-{name}.service"
+    return None
+
 def stop(app,name,abrupt=False):
-    checked(name)
-    run(app,f"""
+    unit=boot_unit(name)
+    # A planned outage (including 006) must survive a reboot without a second writer.
+    pause=f"""
+if test -f /etc/systemd/system/{unit}; then
+  systemctl disable --now {unit}
+fi
+""" if unit else ""
+    run(app,pause+f"""
 if {ENGINE} state {name} >/dev/null 2>&1
 then
   {ENGINE} kill {name} {'KILL' if abrupt else 'TERM'} || true
@@ -124,11 +136,21 @@ def validate_staged(app):
     return records
 
 def start(app,name):
-    validate(app,name)
-    run(app,f"""
+    manifest=validate(app,name)
+    unit=boot_unit(name)
+    launch=f"""
 umask 022
 {ENGINE} run --detach --bundle releases/{name} {name} </dev/null >>logs/{name}.log 2>&1
-""",admin=True)
+"""
+    if unit and manifest and not manifest.get('isolated'):
+        launch=f"""
+if test -f /etc/systemd/system/{unit}; then
+  systemctl enable --now {unit}
+else
+  {launch}
+fi
+"""
+    run(app,launch,admin=True)
     for attempt in range(35):
         if attempt in (2,10,25) and '"stopped"' in run(app,f"{ENGINE} state {name}",admin=True):
             break

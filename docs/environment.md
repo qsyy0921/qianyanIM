@@ -33,7 +33,7 @@ npm.cmd --version
 | 数据 | Ubuntu PostgreSQL 18.7 独立集群、库与角色。服务上限 2 核、2 GiB | 用户服务 `qianyanim-001-pg.service` |
 | 观测 | 数据节点上的 Prometheus 3.17.0，仅监听本机回环地址，每 5 秒采集自身和带认证的应用指标。服务上限 0.5 核、512 MiB | 用户服务 `qianyanim-001-metrics.service` |
 
-数据机服务已启动，未设置开机自动启用。重启机器后可在数据机执行以下命令。停止时将 start 换成 stop，保留数据目录。
+数据机的两个用户服务已加入开机启动目标。需要手动恢复时可在数据机执行以下命令。停止时将 start 换成 stop，保留数据目录。
 
 ```bash
 systemctl --user start qianyanim-001-pg.service qianyanim-001-metrics.service
@@ -58,9 +58,51 @@ npm.cmd --prefix web run dev
 
 第一条命令只在当前 Windows 用户下显示本地演示账号窗口。关闭窗口后启动前端。也可在构建后进入 web 目录执行 `node node_modules/vite/bin/vite.js preview`。固定使用 localhost。浏览器到本机代理仅走回环 HTTP 和 WS，代理到应用走 HTTPS 和 WSS，使用项目证书验证应用地址。外部上线前需为浏览器入口配置 HTTPS 和 WSS。不要把开发代理开放到局域网。
 
-应用机重启后，先在 Windows 执行 `./deploy/preflight.ps1` 并检查数据服务，再执行 `python deploy/release.py restart`。此命令会中断正在运行的项目实例。应用没有开机自启。若发布失败，可用 `python deploy/release.py switch <实例名>` 切回已验证且数据库兼容的制品。核对授权、历史和双向发送后恢复演示。
+应用机重启后先检查下文的自动恢复状态。如果未能自动恢复，在 Windows 执行 `./deploy/preflight.ps1` 并检查数据服务，确认没有维护或演练后再执行 `python deploy/release.py restart`。此命令会中断正在运行的项目实例。若发布失败，可用 `python deploy/release.py switch <实例名>` 切回已验证且数据库兼容的制品。
 
 应用机仅容器管理使用 sudo，独立运行时和状态路径分别为 `/opt/qianyanim-001`、`/run/qianyanim-001`。业务进程以 UID 1000 运行，无额外能力。容器共享宿主网络，使用项目专用监听端口，凭据目录只读挂载。原有 Docker 只用于只读健康核对。源码和镜像构建留在 Windows。普通开发工具缓存与容器构建缓存分开。
+
+### 三机自动恢复
+
+2026-12-13 · **已配置**。仅恢复日常 005 演示。006 是隔离验收环境，不随主机启动。
+
+| 节点 | 启动与故障处理 | 核对方式 |
+|---|---|---|
+| Windows 开发机 | 用户选择登录后启动。计划任务 `qianyanIM-005-Web` 用当前普通用户运行归档的 005 Web，仅监听 localhost。每分钟补启动一次，已运行时忽略新触发 | `Get-ScheduledTask -TaskName qianyanIM-005-Web`，访问 [千言](http://localhost:5173) |
+| 应用机 | systemd 的 multi-user.target 启动当前发布对应的独立 OCI 容器。每次启动检查配置与 JAR 摘要。进程退出后等待 10 秒重试，仍受原有配额约束 | `systemctl list-units 'qianyanim-001-qy001-*.service'`，再检查应用健康和实际登录 |
+| 数据机 | 已核对 Linger=yes，项目 PostgreSQL 和 Prometheus 通过用户级 default.target 随系统启动，异常退出后 5 秒重试 | `systemctl --user is-enabled qianyanim-001-pg.service qianyanim-001-metrics.service`，再核对 is-active 和监控抓取 |
+
+**维护注意事项**。Windows 登录前、注销后不会提供本机 Web。需临时停用时，先用 Disable-ScheduledTask 禁用上述任务，再用 Stop-ScheduledTask 停止，恢复时用 Enable-ScheduledTask 和 Start-ScheduledTask。手动预览前先停止托管实例，避免重复占用端口。
+
+在新开发机恢复同一配置时，先准备配套 005 静态包和项目 Node 环境，在仓库根目录激活后执行下列命令。当前机器已注册，无需重复创建。任务只以登录用户的普通权限运行，启动参数不包含用户凭据。
+
+```powershell
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$folder = (Resolve-Path web).Path
+$archive = 'L:\qianyan\qianyanIM-runtime\evidence\006\baseline\dist005'
+if (!(Test-Path "$archive\index.html")) { throw '缺少 005 页面' }
+$action = New-ScheduledTaskAction -Execute (Get-Command node.exe).Source -WorkingDirectory $folder -Argument "node_modules/vite/bin/vite.js preview --outDir $archive --host localhost --strictPort --port 5173"
+$login = New-ScheduledTaskTrigger -AtLogOn -User $user
+$retry = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$identity = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 100 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'qianyanIM-005-Web' -Action $action -Trigger @($login,$retry) -Principal $identity -Settings $settings
+```
+
+应用机的[安装工具](../deploy/boot.py)仅为已核验、正在运行的正常 005 制品安装专用单元，保留只读凭据挂载。已安装的实例无需重复安装。[发布控制器](../deploy/release.py)在计划停服和 006 演练时禁用对应单元，恢复同一已托管实例时重新启用。若换成新发布编号，需先核对兼容性，再为新编号执行一次 `python -X utf8 deploy/boot.py install`。数据机用 `systemctl --user add-wants default.target qianyanim-001-pg.service qianyanim-001-metrics.service` 建立启动依赖。
+
+**实测**。Windows 单靠失败重试未能在观察窗口内恢复，增加每分钟触发后，结束预览进程至页面恢复约 21 秒。应用容器收到退出信号后 18.7 秒内启动新进程并通过健康检查。计划停服等待 12 秒未误启动，恢复后启动依赖重新生效。数据机两个服务均启用且运行中。登录、列表、50 条连续历史、实时订阅和心跳通过，两个监控目标在线，待投递事件为 0。本次未重启整机、注销 Windows 或强制中断数据库。
+
+### 005 重启恢复记录
+
+2026-12-13 · **实测**。应用机重启后 SSH 可达，应用实例未运行，监控显示应用离线。数据库与监控进程正常，无需重启。先按上文校验当前发布和项目配额，确认无隔离演练后恢复原 005 实例。本机 Web 也未运行，从根目录激活环境后用以下命令启动配套的归档页面。
+
+```powershell
+$env:QY_SIX='0'
+npm.cmd --prefix web run preview -- --outDir L:/qianyan/qianyanIM-runtime/evidence/006/baseline/dist005 --host localhost --port 5173 --strictPort
+```
+
+首页与归档版本一致，静态资源、登录、会话列表、WebSocket 订阅与心跳通过。历史查询返回 50 个不同消息 ID，序号从 1 连续到 50。待投递事件为 0，应用和监控自身均在线。仅退出本次测试登录，未向已有会话发送测试消息。此次恢复未变更开机自启或异常重启策略。
 
 ### 用两个账号体验社交核心
 
@@ -70,7 +112,13 @@ npm.cmd --prefix web run dev
 4. 在私聊或群聊的「管理」中试用置顶、免打扰和收起。点击「已收起」能找到原会话，再从「管理」移回。收到新消息也会自动恢复。免打扰保留行内未读，顶部总数排除该会话。
 5. 用合成文本试发后在 120 秒内点本人消息的「撤回」，核对两端占位。最后试用「清空聊天记录」，只隐藏自己所有设备上截至确认位置的记录。服务端保留原文和重试身份，已下载的副本也可能留存。
 
+## 006 隔离复验
+
+当前分支使用[六服务复验步骤](specs/006-commercial-services/runbook.md)。聚合 Maven 工程只用于编译检查和实库测试，独立包由 build_services.py 构建。验证期间停用正常演示，六服务与 005 不能同时运行。迁移、故障演练和测试分别使用三个专用数据库，另有同数据成本对照副本。恢复原演示后，监控目标应回到原来的单应用实例。
+
 ## 复验顺序
+
+以下为 005 基线版本的历史步骤，仅在配套的 005 源码与制品上执行。
 
 控制脚本依赖现有 Windows 用户的本机清单、DPAPI、SSH 主机信任、Python 及其 paramiko、pywin32、bcrypt、cryptography 和 requests 依赖。浏览器使用已安装的 Chrome。完整复验会切换实例、暂时中断连接并写入合成消息，在演示空闲时执行。保留历史及待确认项。
 

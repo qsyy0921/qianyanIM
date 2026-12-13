@@ -1,6 +1,8 @@
 # qianyanIM 项目手册
 
-2026-12-13 · **当前内部演示为 005**。Java 与 React Web 已实现[社交核心](product.md#基础功能目标)。[打开千言](http://localhost:5173) · [双账号试用](environment.md#用两个账号体验社交核心) · [三机回归与版本切换](specs/005-conversation-management/evidence.md)
+2026-12-13 · **006 六服务已完成三机隔离验收，内部演示已恢复 005**。[验收记录](specs/006-commercial-services/evidence.md) · [重跑步骤](specs/006-commercial-services/runbook.md) · [成本对照](performance.md#006-等配额小样本对照)
+
+Java 与 React Web 已实现[社交核心](product.md#基础功能目标)。[打开千言](http://localhost:5173) · [双账号试用](environment.md#用两个账号体验社交核心) · [三机回归与版本切换](specs/005-conversation-management/evidence.md)
 
 003 的需求、技术方案及任务获用户批准。从 003 清单到 005，用户授权本轮基础功能各 SDD 阶段自动评审。评审与实测分别记录。003 [三机验收](specs/003-conversation-read-state/evidence.md)和 004 [三机验收](specs/004-small-groups/evidence.md)均通过。
 
@@ -10,6 +12,11 @@
 
 | 想回答的问题 | 入口 | 当前状态 |
 |---|---|---|
+| 006 验收后优先做什么？ | [007 容量与延迟实验建议](performance.md#007-容量与延迟实验建议) | 建议先定位发送确认变慢的原因，再测长连接、群聊与重连。待评审 |
+| 现在如何应用 DDD，业务服务拆分到哪一步？ | [六服务架构](architecture/README.md#006-六服务部署边界) | 005 演示保留模块化单体，006 在隔离环境运行六个服务 |
+| 消息提交为什么用 Spring JDBC，何时考虑 MyBatis-Plus？ | [数据访问选型与取舍](interview.md#数据访问选型与取舍) | 006 对照后沿用 Spring JDBC，MyBatis-Plus 仅在测试使用 |
+| 按个人社交业务如何拆分微服务、复核技术选型？ | [006 总需求与六项业务边界](specs/006-commercial-services/spec.md) | [设计](specs/006-commercial-services/plan.md) · [任务](specs/006-commercial-services/task.md) · [清单](specs/006-commercial-services/checklist.md) 贯通与分项共 24 项通过，[三机验收记录](specs/006-commercial-services/evidence.md) |
+| 005 在现有三机配额下能承载多少活跃会话？ | [单实例容量基线建议](performance.md#005-单实例容量基线建议) | [等配额小样本对照](performance.md#006-等配额小样本对照)已完成，容量上限未测 |
 | 读完后另一台电脑还会提醒吗？好友能看到我已读吗？ | [003 总览](specs/003-conversation-read-state/spec.md) · [会话列表](specs/003-conversation-read-state/a-conversation-list/spec.md) · [个人未读与同步](specs/003-conversation-read-state/b-unread-sync/spec.md) · [回执隐私](specs/003-conversation-read-state/c-read-receipts/spec.md) | 分项及贯通验证通过 |
 | 清空与撤回分别影响哪些人？ | [005 会话管理](specs/005-conversation-management/spec.md) | [方案](specs/005-conversation-management/plan.md) · [任务](specs/005-conversation-management/task.md) · [清单](specs/005-conversation-management/checklist.md) 按授权自审通过，[全量回归及切换后复验](specs/005-conversation-management/evidence.md)通过 |
 | 群成员能看见哪些历史，移除与发言如何排序？ | [004 小群](specs/004-small-groups/spec.md) · [方案](specs/004-small-groups/plan.md) · [任务](specs/004-small-groups/task.md) · [验收](specs/004-small-groups/checklist.md) | [验收通过](specs/004-small-groups/evidence.md) |
@@ -22,6 +29,7 @@
 | 如何判断 002 达标？ | [总清单与三机验收](specs/002-social-entry/checklist.md) · [注册](specs/002-social-entry/a-registration/checklist.md) · [会话](specs/002-social-entry/b-sessions/checklist.md) · [好友私聊](specs/002-social-entry/c-friend-chat/checklist.md) | 27 项分项、4 项贯通、8 项工程检查通过，G-05 遗留旧页面提示 |
 | 首版如何在三台机器上验收可靠私聊？ | [001 需求](specs/001-reliable-direct-text/spec.md) · [技术方案](specs/001-reliable-direct-text/plan.md) · [实施任务](specs/001-reliable-direct-text/task.md) · [验收清单](specs/001-reliable-direct-text/checklist.md) | 16 项业务验收、7 项工程检查通过 |
 | 如何使用新环境，代码放在哪里？ | [三机开发环境](environment.md) | 代码与构建在 Windows，本机容器制品在 L 盘，Ubuntu 独立运行 |
+| 三机重启后如何恢复演示？ | [三机自动恢复](environment.md#三机自动恢复) | 应用、数据库和监控随系统启动，Web 在 Windows 当前用户登录后启动 |
 | 首版交付什么，商业化前要确定什么？ | [产品与运营](product.md) | 首版范围已确认，运营策略待决 |
 | 商业 IM 为什么会漏消息、重复展示，甚至越重连越慢？ | [商业 IM 的关键难题](commercial-im.md) | 公开案例与 001 实测对照，多端及大群实验为建议 |
 | 为什么选 Java，什么条件下换组件？ | [ADR-0001 与候选技术](decisions/0001-java.md) | Java 已确认，首版组件以 001 技术方案为准 |
